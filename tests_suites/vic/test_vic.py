@@ -73,10 +73,9 @@ class TestVIC:
 
     @pytest.fixture(scope="class")
     def gst_plugins_installed(self, ssh):
-        """Install GStreamer plugins needed by pipeline integration tests (h264parse, qtmux)."""
+        """Install the packages providing h264parse, qtmux and multifilesink."""
         ssh.sudo(
             "dnf install -y gstreamer1-plugins-bad-free gstreamer1-plugins-good",
-            fail_on_rc=False,
         )
 
     # -------------------------------------------------------------------------
@@ -332,10 +331,10 @@ class TestVIC:
             f"VIC -> multi-JPEG encode pipeline failed: {result.stderr}"
         )
         count = ssh.sudo(
-            "ls -1 /tmp/vic_multi_*.jpeg 2>/dev/null | wc -l",
+            "find /tmp -maxdepth 1 -name 'vic_multi_*.jpeg' -type f -size +0c | wc -l",
             fail_on_rc=False,
         )
-        assert int(count.stdout.strip()) >= 1, "VIC -> multi-JPEG produced no output files"
+        assert int(count.stdout.strip()) == 5, f"Expected five nonempty JPEGs, got {count.stdout.strip()}"
         ssh.sudo("rm -f /tmp/vic_multi_*.jpeg", fail_on_rc=False)
 
     def test_cuda_to_vic_memory_conversion(self, ssh):

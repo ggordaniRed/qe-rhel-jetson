@@ -1,0 +1,6 @@
+ARG L4T_JETPACK_IMAGE=nvcr.io/nvidia/l4t-jetpack:r36.4.0
+FROM ${L4T_JETPACK_IMAGE}
+
+# cuDNN sample sources and Jetson libraries are supplied by the L4T image.
+RUN make -C /usr/src/cudnn_samples_v*/conv_sample clean \
+    && make -C /usr/src/cudnn_samples_v*/conv_sample -j$(nproc)

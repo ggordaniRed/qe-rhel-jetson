@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 # RHEL/Podman GPU flags (CDI-based, replaces Docker's --runtime nvidia)
 PODMAN_GPU_FLAGS = "--device nvidia.com/gpu=all --group-add keep-groups --security-opt label=disable --net=host"
 
+PODMAN_BUILD_FLAGS = "--security-opt label=disable --net=host"
+
 # Configurable L4T image. None means no compatible image is published for
 # the detected host L4T version.
 L4T_JETPACK_IMAGE: Optional[str] = os.getenv("L4T_JETPACK_IMAGE") or None
@@ -137,7 +139,7 @@ def build_container_image(ssh, dockerfile_path, image_tag, context_files=None,
         all_args["CACHEBUST"] = str(datetime.now().timestamp())
     args_str = " ".join(f"--build-arg {k}='{v}'" for k, v in all_args.items())
 
-    cmd = f"podman build -t {image_tag} {PODMAN_GPU_FLAGS} {args_str} {tmp}"
+    cmd = f"podman build -t {image_tag} {PODMAN_BUILD_FLAGS} {args_str} {tmp}"
     ssh.sudo(cmd, timeout=timeout)
     return image_tag
 

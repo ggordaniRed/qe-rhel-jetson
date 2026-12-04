@@ -166,3 +166,12 @@ def test_something():
 ```
 
 At the start of each pytest run, a **SETUP** block is printed with: RHEL version, Jetpack version, firmware type and version, hardware model name, whether bootc is available, and whether the nvidia-jetpack RPM is available.
+
+## Comparison with NVIDIA Jetson Linux R39.2 validation
+
+The AGX Orin RHEL suite covers part of the [NVIDIA R39.2 test plan](https://docs.nvidia.com/jetson/archives/r39.2/DeveloperGuide/SD/TestPlanValidation.html). The following describes the default headless run. A matching subsystem name alone does not establish that the NVIDIA procedure passed.
+
+- **CUDA and containers.** Both workflows expose the GPU through Podman CDI and run `deviceQuery`. The guide uses CUDA 12.2 samples and gives a JetPack r36.3.0 container example. Our run builds v13.2 samples in CUDA 13.2 UBI 10 and covers the Introduction and Utilities directories. Of the guide’s twelve named CUDA applications, only `deviceQuery` was observed running in the December 3 full run. The guide also exercises bandwidth, graphics, simulation, cuBLAS, cuFFT and random number generation. Native compilation and display-based execution are separate coverage gaps.
+- **cuDNN and TensorRT.** The suite runs the convolution binary. The guide also runs the convolution script and cuDNN MNIST. For TensorRT the guide runs ONNX MNIST on the GPU and DLA cores 0 and 1. The suite targets DLA 0 with ONNX MNIST and runs ResNet50 through trtexec separately. A ResNet run with GPU fallback does not verify MNIST on either DLA core.
+- **Video, vision and inference.** The native GStreamer tests cover conversion, JPEG, encoding and decoding. Check MMAPI separately from these pipelines. The suite builds VPI3 samples inside the CDI container. The guide uses VPI4 and includes Python cases. For example, our Harris corners test exercises CPU and CUDA, while NVIDIA specifies PVA. DeepStream depends on supplying a compatible image. The headless run provides no end-to-end evidence for the guide’s live camera, displayed playback, Triton or AI benchmark procedures.
+- **Platform.** Jumpstarter flashes a bootc disk and boots RHEL. NVIDIA also specifies SDK Manager, NFS boot and repeated warm and cold boots. The suite includes USB enumeration, kernel module, SC7 and power mode checks. Ethernet interface detection, camera device nodes and display connector status alone do not exercise hot plug, network bandwidth, capture, or a rendered display application. Physical peripherals and a configured display are needed for several of those procedures.

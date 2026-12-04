@@ -23,9 +23,13 @@ RUN git clone --branch ${CUDA_SAMPLES_VERSION} --depth 1 https://github.com/NVID
 # sdkFindFilePath func only searches relative paths from the executable (search for ../../../include/), 
 # so it can't find /usr/local/cuda/include/. 
 # fix : Symlinks all CUDA headers into every sample directory after cloning (Covers any future NVRTC header that might be missing)
-RUN for sample_dir in $(find /cuda-samples/Samples -mindepth 2 -maxdepth 2 -type d); do \
-      for f in /usr/local/cuda/include/*; do \
-        ln -sf "$f" "${sample_dir}/" 2>/dev/null; \
+RUN set -e; for target in ${CUDA_SAMPLES_TARGETS}; do \
+      for sample_dir in "/cuda-samples/Samples/${target}"/*/; do \
+        for include_dir in /usr/local/cuda/include /usr/local/cuda/include/cccl \
+                           /usr/local/cuda/targets/*/include /usr/local/cuda/targets/*/include/cccl; do \
+          [ -d "${include_dir}" ] || continue; \
+          ln -sfn -t "${sample_dir}" "${include_dir}"/*; \
+        done; \
       done; \
     done
 
@@ -33,7 +37,7 @@ RUN for sample_dir in $(find /cuda-samples/Samples -mindepth 2 -maxdepth 2 -type
 # <= v12.5 uses Makefile , >= v12.8 uses CMake.
 # Skips graphical samples (EGL/X11/GL) and missing runtime dependencies.
 # Build each sample binary beside its source and data files for easy discovery.
-RUN version_num=$(echo ${CUDA_SAMPLES_VERSION} | sed 's/v//;s/\.//'); \
+RUN set -e; version_num=$(echo ${CUDA_SAMPLES_VERSION} | sed 's/v//;s/\.//'); \
     for target in ${CUDA_SAMPLES_TARGETS}; do \
       target_dir="/cuda-samples/Samples/${target}"; \
       if [ ! -d "${target_dir}" ]; then \
@@ -60,23 +64,17 @@ RUN version_num=$(echo ${CUDA_SAMPLES_VERSION} | sed 's/v//;s/\.//'); \
           echo "FAIL (non-fatal): ${sample_name}"; \
         elif [ -f "${sample_dir}/CMakeLists.txt" ]; then \
           # CMake-based (v12.8+) — put binaries alongside their sample data.
+          sed -i "s/^set(CMAKE_CUDA_ARCHITECTURES .*)/set(CMAKE_CUDA_ARCHITECTURES ${CUDA_ARCHITECTURES})/" "${sample_dir}/CMakeLists.txt"; \
           cmake -S ${sample_dir} -B ${sample_dir}/build \
             -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHITECTURES} \
-            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${sample_dir} 2>&1 && \
-          cmake --build ${sample_dir}/build -j$(nproc) 2>&1 || \
-          echo "FAIL (non-fatal): ${sample_name}"; \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${sample_dir} 2>&1; \
+          cmake --build ${sample_dir}/build -j$(nproc) 2>&1; \
+          for module in "${sample_dir}"/build/*.fatbin; do \
+            [ -f "${module}" ] || continue; \
+            ln -s "build/$(basename "${module}")" "${sample_dir}/"; \
+          done; \
         else \
           echo "SKIP (no build file): ${sample_name}"; \
         fi; \
       done; \
     done
-
-# cuDNN conv_sample is bundled in L4T images. The CUDA-only base does not
-# include JetPack's sample sources, so the matching test skips on that base.
-RUN sample_dir=$(find /usr/src -maxdepth 1 -type d -name 'cudnn_samples_v*' -print -quit 2>/dev/null); \
-    if [ -n "${sample_dir}" ] && [ -d "${sample_dir}/conv_sample" ]; then \
-      make -C "${sample_dir}/conv_sample" clean && \
-      make -C "${sample_dir}/conv_sample" -j$(nproc); \
-    else \
-      echo "No bundled cuDNN sample sources in this base image; skipping build"; \
-    fi

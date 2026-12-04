@@ -1,8 +1,13 @@
-# NGC container images to pre-pull before pytest execution.
+# CUDA and NGC container images to pre-pull before pytest execution.
 # Pulled in order listed (smallest first). Each gets a fresh SSH connection.
-# ${L4T_JETPACK_IMAGE} is expanded from the environment variable at runtime.
+# Image references are expanded from environment variables at runtime.
 
 images:
+  - url: "${CUDA_DEVEL_IMAGE}"
+    timeout: 2400
+    required: true
+    size_hint: "~3.4GB"
+
   - url: "${L4T_JETPACK_IMAGE}"
     timeout: 900
     required: true

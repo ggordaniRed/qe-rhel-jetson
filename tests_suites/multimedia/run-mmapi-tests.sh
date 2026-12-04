@@ -12,6 +12,11 @@ SAMPLEYUVPIC="nvidia-logo.yuv"
 SAMPLEMODELS="$SAMPLEROOT/data/Model"
 SKIPCODE=97
 
+# Link against the Jetson libraries mounted by CDI at container startup.
+nvjpeg_so=$(find /usr/lib /usr/lib64 /usr/local/cuda -name libnvjpeg.so -print -quit 2>/dev/null)
+export LIBRARY_PATH="/usr/lib64/nvidia${nvjpeg_so:+:${nvjpeg_so%/*}}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
+make -C "$SAMPLEROOT" -j"$(nproc)" || exit 1
+
 for d in /usr/src/jetson_multimedia_api/samples/*; do
     PATH="$PATH:$d"
 done

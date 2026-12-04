@@ -115,6 +115,94 @@ j storage flash --compression xz ./output/image/disk.raw.xz
 
 ---
 
+## Install the NVIDIA Jetson ISO and Update Firmware
+
+This is a separate path from flashing the bootc image above. NVIDIA’s [JetPack 7.2.2 release notes](https://developer.nvidia.com/embedded/jetpack/downloads) describe starting with the JetPack 7.2.1 ISO (Jetson Linux R39.2.1), then running `apt update` and `apt dist-upgrade` on Ubuntu to move to R39.2.2.
+
+### Download and flash the ISO
+
+The JetPack 7.2.1 ISO used for the AGX Orin test was:
+
+```bash
+mkdir -p output-jetson-iso
+curl -fL --retry 2 --connect-timeout 30 \
+  -o output-jetson-iso/jetsoninstaller-r39.2.1-2026-08-07-18-30-47-arm64.iso \
+  https://developer.nvidia.com/downloads/embedded/l4t/r39_release_v2.1/iso/jetsoninstaller-r39.2.1-2026-08-07-18-30-47-arm64.iso
+
+file output-jetson-iso/jetsoninstaller-r39.2.1-2026-08-07-18-30-47-arm64.iso
+```
+
+The ISO is written to the Jumpstarter USB storage device. This erases that USB device, so keep a local backup of any OS image stored there.
+
+```bash
+jmp shell --lease <LEASE_ID> -- j storage flash \
+  "$PWD/output-jetson-iso/jetsoninstaller-r39.2.1-2026-08-07-18-30-47-arm64.iso"
+jmp shell --lease <LEASE_ID> -- j storage dut
+jmp shell --lease <LEASE_ID> -- j power off
+```
+
+Wait 15 seconds after power-off, then power it on and attach an **interactive** serial console:
+
+```bash
+jmp shell --lease <LEASE_ID> -- j power on
+jmp shell --lease <LEASE_ID> -- j serial console
+```
+
+Do not use `j serial console --observe` for this step: observe mode cannot send the keypress needed by the firmware updater.
+
+### Accept the QSPI capsule update
+
+On boot, the ISO checks the installed QSPI firmware. At the prompt, press `Y` to install the capsule. Keep the Jetson powered while it performs its automatic reboots and both update passes.
+
+For the AGX Orin test, the starting UEFI was `36.5.2-gcid-46426093`. The console later reported UEFI `39.2.1-gcid-46758480` and ESRT firmware version `0x270201`; the second pass ended with “No update needed”.
+
+### Install Ubuntu on eMMC
+
+From the ISO boot menu, select **Install Jetson ISO r39.2.1**, then select **Install on eMMC (for AGX Orin)**. The eMMC is the internal target; selecting it replaces its existing partitions and OS. The USB device remains the installer media.
+
+If the installer reports that `mmcblk0` is in use and curtin fails because the disk has no partition table while its layout is marked `preserve`, reboot the live installer and repeat the eMMC install. In the test, the old RHEL LVM on `mmcblk0p3` kept the stale partition table active. After reboot, `sfdisk` could repartition the eMMC and the installer completed.
+
+### Boot the installed Ubuntu system
+
+Reboot with the interactive serial console attached. At the Jetson UEFI prompt, press **F11** and select the **Ubuntu** entry for the internal eMMC. [NVIDIA Jetson UEFI boot menu](https://docs.nvidia.com/jetson/archives/r39.2.2/DeveloperGuide/SD/Bootloader/UEFI.html)
+
+If the entry is missing, boot the installer USB in UEFI mode and open a live shell. Run `sudo efibootmgr -v` to inspect the entries and `lsblk -o PATH,FSTYPE,PARTTYPE,PARTUUID,MOUNTPOINTS` to identify the eMMC EFI System Partition (ESP). Mount that partition read-only and locate the installed Ubuntu ARM64 loader under its `EFI` directory.
+
+For example, **only if** the ESP is `/dev/mmcblk0p1` and contains `EFI/ubuntu/shimaa64.efi`, the repair commands are below. Substitute the actual disk, partition number and loader path for your installation. The create operation puts the new entry first in the boot order. [efibootmgr documentation](https://github.com/dell/efibootmgr/blob/master/README)
+
+```bash
+sudo mkdir -p /mnt/emmc-esp
+sudo mount -o ro /dev/mmcblk0p1 /mnt/emmc-esp
+sudo find /mnt/emmc-esp/EFI -iname '*.efi'
+sudo test -f /mnt/emmc-esp/EFI/ubuntu/shimaa64.efi &&
+  sudo efibootmgr --create --disk /dev/mmcblk0 --part 1 --label Ubuntu --loader '\EFI\ubuntu\shimaa64.efi'
+sudo efibootmgr -v
+sudo umount /mnt/emmc-esp
+```
+
+Verify that the Ubuntu entry references the eMMC ESP’s partition UUID and the loader you found. Reboot and select it with **F11**. Before upgrading, confirm that `cat /etc/os-release` identifies Ubuntu and trace the root source from `findmnt -no SOURCE /` back to the eMMC with `lsblk`.
+
+### Upgrade Ubuntu to R39.2.2
+
+After Ubuntu boots from eMMC, run NVIDIA’s minor-release upgrade commands:
+
+```bash
+sudo apt update
+sudo apt dist-upgrade
+```
+
+Reboot when the package update completes or requests it, then verify the installed Jetson Linux release and firmware version:
+
+```bash
+cat /etc/nv_tegra_release
+sudo nvbootctrl dump-slots-info
+sudo fwupdmgr get-devices
+```
+
+**Test status (2026-12-03):** the QSPI update from 36.5.2 to 39.2.1 completed. The Ubuntu eMMC installation completed, but the device then selected an old RHEL UEFI boot entry instead of Ubuntu. The R39.2.2 `apt dist-upgrade` has therefore not yet been run or verified.
+
+---
+
 ## 3. Run Tests
 
 Two options after flashing:

@@ -1,7 +1,7 @@
 """
 PVA (Programmable Vision Accelerator) / VPI tests for Jetson RPMs.
 - Hardware check: verifies PVA device presence matches hardware spec.
-- VPI samples: 19 samples across all backends (cpu, cuda, pva, vic, ofa, ofa-pva-vic)
+- VPI samples: 17 sample applications across selected backends (cpu, cuda, pva, vic, ofa, ofa-pva-vic)
   via L4T container with CDI device exposure + PVA auth disable.
 """
 import pytest
@@ -94,10 +94,16 @@ class TestPVA:
                 if attempt > 1:
                     logger.info("VPI test passed on attempt %d/%d", attempt, self.MAX_RETRIES + 1)
                 break
-        else:
-            logger.error("VPI test failed after %d attempts", self.MAX_RETRIES + 1)
+            # The documented intermittent failure is specific to the CUDA tracker.
+            # A linker error or a failure on another backend needs investigation.
+            failures = [
+                line.strip() for line in last_result.stdout.splitlines()
+                if line.startswith("=== FAIL:")
+            ]
+            if failures != ["=== FAIL:  dcf_tracker (cuda) ==="]:
+                break
 
         assert last_result.exit_status == 0, (
-            f"VPI tests failed after {self.MAX_RETRIES + 1} attempts "
+            f"VPI tests failed after {attempt} attempt(s) "
             f"(see output above for details): {last_result.stderr}"
         )
