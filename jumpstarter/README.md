@@ -162,6 +162,26 @@ From the ISO boot menu, select **Install Jetson ISO r39.2.1**, then select **Ins
 
 If the installer reports that `mmcblk0` is in use and curtin fails because the disk has no partition table while its layout is marked `preserve`, reboot the live installer and repeat the eMMC install. In the test, the old RHEL LVM on `mmcblk0p3` kept the stale partition table active. After reboot, `sfdisk` could repartition the eMMC and the installer completed.
 
+### Boot the installed Ubuntu system
+
+Reboot with the interactive serial console attached. At the Jetson UEFI prompt, press **F11** and select the **Ubuntu** entry for the internal eMMC. [NVIDIA Jetson UEFI boot menu](https://docs.nvidia.com/jetson/archives/r39.2.2/DeveloperGuide/SD/Bootloader/UEFI.html)
+
+If the entry is missing, boot the installer USB in UEFI mode and open a live shell. Run `sudo efibootmgr -v` to inspect the entries and `lsblk -o PATH,FSTYPE,PARTTYPE,PARTUUID,MOUNTPOINTS` to identify the eMMC EFI System Partition (ESP). Mount that partition read-only and locate the installed Ubuntu ARM64 loader under its `EFI` directory.
+
+For example, **only if** the ESP is `/dev/mmcblk0p1` and contains `EFI/ubuntu/shimaa64.efi`, the repair commands are below. Substitute the actual disk, partition number and loader path for your installation. The create operation puts the new entry first in the boot order. [efibootmgr documentation](https://github.com/dell/efibootmgr/blob/master/README)
+
+```bash
+sudo mkdir -p /mnt/emmc-esp
+sudo mount -o ro /dev/mmcblk0p1 /mnt/emmc-esp
+sudo find /mnt/emmc-esp/EFI -iname '*.efi'
+sudo test -f /mnt/emmc-esp/EFI/ubuntu/shimaa64.efi &&
+  sudo efibootmgr --create --disk /dev/mmcblk0 --part 1 --label Ubuntu --loader '\EFI\ubuntu\shimaa64.efi'
+sudo efibootmgr -v
+sudo umount /mnt/emmc-esp
+```
+
+Verify that the Ubuntu entry references the eMMC ESP’s partition UUID and the loader you found. Reboot and select it with **F11**. Before upgrading, confirm that `cat /etc/os-release` identifies Ubuntu and trace the root source from `findmnt -no SOURCE /` back to the eMMC with `lsblk`.
+
 ### Upgrade Ubuntu to R39.2.2
 
 After Ubuntu boots from eMMC, run NVIDIA’s minor-release upgrade commands:
