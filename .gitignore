@@ -31,3 +31,7 @@ test-results/
 # Local image build files
 config.toml
 output/
+
+# Local credentials, including files retained across branch switches
+secrets.yml
+.env
