@@ -9,7 +9,7 @@ the new image.
 Run the full upgrade-then-test pipeline in one go:
 
     pytest tests_suites/bootc/ tests_suites/ \\
-        --bootc-switch-image=registry.gitlab.com/.../rhel-9.7:<new_tag>
+        --bootc-switch-image=registry.example.org/jetson/bootc:<new_tag>
 
 The bootc/ directory is listed first so the switch and reboot complete before
 the rest of the suite starts.  All subsequent test classes open fresh SSH

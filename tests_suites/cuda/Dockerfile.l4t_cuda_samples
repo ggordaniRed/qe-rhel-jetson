@@ -40,7 +40,7 @@ RUN version_num=$(echo ${CUDA_SAMPLES_VERSION} | sed 's/v//;s/\.//'); \
       for sample_dir in $(find ${target_dir} -mindepth 1 -maxdepth 1 -type d); do \
         sample_name=$(basename ${sample_dir}); \
         echo -e "\n\n=== ${sample_name} ==="; \
-        # Skip graphical/display samples (won't work on headless Beaker)
+        # Skip graphical/display samples (won't work on headless devices)
         case "${sample_name}" in \
           simpleCUDA2GL|simpleGL|simpleTexture3D|fluidsGL*|postProcessGL|bindlessTexture|marchingCubes|FDTD3dGPU) \
             echo "SKIP (graphical): ${sample_name}"; continue ;; \

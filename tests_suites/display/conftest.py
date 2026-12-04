@@ -18,7 +18,7 @@ def ensure_pd_ignore_unused(ssh):
 
     - RHEL 9.8+ or graphical.target -> skip, just yield ssh
     - RHEL 9.7 + multi-user.target + already present -> proceed normally
-    - RHEL 9.7 + multi-user.target + missing + Beaker -> add via grubby, reboot
+    - RHEL 9.7 + multi-user.target + missing + direct SSH -> add via grubby, reboot
     - RHEL 9.7 + multi-user.target + missing + Jumpstarter -> skip (reboot kills tunnel)
     """
     # Only needed on RHEL 9.7; skip when version unknown or not 9.7
@@ -42,7 +42,7 @@ def ensure_pd_ignore_unused(ssh):
     if os.environ.get("JUMPSTARTER_IN_USE"):
         logger.info("Reboot was needed to set pd_ignore_unused, but not supported through Jumpstarter SSH tunnel")
         warnings.warn(
-            "Reboot was needed to set pd_ignore_unused (see jumpstarter/README.md), "
+            "Reboot was needed to set pd_ignore_unused, "
             "but not supported through Jumpstarter SSH tunnel — the TCP port-forward breaks when the device goes down",
             UserWarning,
         )

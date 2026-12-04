@@ -78,7 +78,7 @@ pytest tests_suites/vic/
 pytest --run-extra tests_suites/deepstream/
 ```
 
-Run extra tests, along with basic tests (basic tests runs in Konflux/CI):
+Run extra tests, along with basic tests:
 ```bash
 pytest --run-extra tests_suites/
 ```
@@ -110,7 +110,7 @@ pytest tests_suites/bootc/ --bootc-switch-image=<new_image>
 Run the full upgrade-then-test pipeline (bootc switch first, then all hardware tests):
 ```bash
 pytest tests_suites/bootc/ tests_suites/ \
-    --bootc-switch-image=quay.io/redhat-user-workloads/jetpack-for-rhel-tenant/rhel-98-bootc:<new_tag>
+    --bootc-switch-image=registry.example.org/jetson/bootc:<new_tag>
 ```
 
 The bootc directory is listed first so the switch and reboot complete before the rest of the suite starts. All subsequent tests open fresh SSH connections and run against the new image.
