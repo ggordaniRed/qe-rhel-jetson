@@ -11,6 +11,13 @@ SAMPLEROOT="/opt/nvidia/vpi3/samples"
 SAMPLEASSETS="$SAMPLEROOT/assets"
 SKIPCODE=97
 
+# Link against the Jetson libraries mounted by CDI at container startup.
+for project in "$SAMPLEROOT"/*/CMakeLists.txt; do
+    sample_dir=${project%/*}
+    cmake -S "$sample_dir" -B "$sample_dir/build" || exit 1
+    cmake --build "$sample_dir/build" -j"$(nproc)" || exit 1
+done
+
 for d in $SAMPLEROOT/*; do
     PATH="$PATH:$d/build"
 done

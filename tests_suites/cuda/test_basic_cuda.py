@@ -1,6 +1,7 @@
 """CUDA tests for Jetson RPMs using compatible CUDA and L4T containers."""
 import pytest
 import os
+import shlex
 from pathlib import Path
 from logging import getLogger
 logger = getLogger(__name__)
@@ -25,7 +26,7 @@ CUDA_ARCHITECTURES = os.getenv("CUDA_ARCHITECTURES", "87")
 
 def _cuda_test_base_image():
     """Use a matching L4T image when available; otherwise use CUDA UBI 10."""
-    return os.getenv("CUDA_TEST_BASE_IMAGE") or get_l4t_jetpack_image() or CUDA_13_2_UBI10_IMAGE
+    return os.getenv("CUDA_TEST_BASE_IMAGE") or os.getenv("CUDA_DEVEL_IMAGE") or get_l4t_jetpack_image() or CUDA_13_2_UBI10_IMAGE
 
 
 def _cuda_samples_version(base_image):
@@ -89,14 +90,13 @@ class TestCUDA:
             f"/cuda-samples/Samples/{t}" for t in CUDA_SAMPLES_TARGETS.split()
         )
         result = run_container(ssh, l4t_cuda_image["tag"],
-            f"find {find_cmd} -maxdepth 2 -type f -executable")
+            f"find {find_cmd} -maxdepth 2 -type f -executable ! -name '*.sh'")
         assert result.exit_status == 0, f"Failed to list samples: {result.stderr}"
         logger.info(f"CUDA samples built: {result.stdout}")
-        samples = [s.strip() for s in result.stdout.strip().split('\n') if s.strip()]
-        assert len(samples) > 0, "No CUDA samples found"
-
-        # Skip deviceQuery (tested separately as critical test above)
-        samples = [s for s in samples if not s.endswith("/deviceQuery")]
+        roots = tuple(f"/cuda-samples/Samples/{t}/" for t in CUDA_SAMPLES_TARGETS.split())
+        samples = [path for path in result.stdout.splitlines()
+                   if path.startswith(roots) and not path.endswith("/deviceQuery")]
+        assert samples, "No CUDA sample executables besides deviceQuery"
 
         failed = []
         for sample_path in samples:
@@ -104,16 +104,24 @@ class TestCUDA:
             sample_dir = os.path.dirname(sample_path)
             # Run from sample's own directory so sdkFindFilePath finds .fatbin, .cu, .pgm files
             res = run_container(ssh, l4t_cuda_image["tag"],
-                f"bash -c 'cd {sample_dir} && ./{sample_name}'")
+                "bash -c " + shlex.quote(f"cd {shlex.quote(sample_dir)} && ./{shlex.quote(sample_name)}"))
             if res.exit_status != 0:
                 failed.append(f"FAILED ON SAMPLE: {sample_name} - {res.stdout.strip().split(chr(10))[-1]} | (exit {res.exit_status}): {res.stderr[:200]}")
         assert not failed, f"{len(failed)} CUDA sample(s) failed:\n" + "\n".join(failed)
 
-    def test_l4t_cudnn_conv_sample(self, ssh, l4t_cuda_image):
-        """Test cuDNN conv_sample — validates cuDNN convolution."""
-        if not l4t_cuda_image["has_cudnn_samples"]:
-            pytest.skip("CUDA-only base image does not include JetPack cuDNN sample sources")
-        result = run_container(ssh, l4t_cuda_image["tag"],
+    @pytest.fixture(scope="class")
+    def cudnn_image(self, ssh, hardware_info_session):
+        base = get_l4t_jetpack_image()
+        if not base:
+            pytest.skip("No compatible L4T image configured for cuDNN samples")
+        tag = f"l4t-cudnn-tests:{base.rsplit(':', 1)[-1]}"
+        build_container_image(ssh, FILE / "Dockerfile.l4t_cudnn", tag,
+                              build_args={"L4T_JETPACK_IMAGE": base}, suite_name="cudnn")
+        yield tag
+        cleanup_container_image(ssh, tag)
+
+    def test_l4t_cudnn_conv_sample(self, ssh, cudnn_image):
+        result = run_container(ssh, cudnn_image,
             "bash -c 'cd /usr/src/cudnn_samples_v*/conv_sample && ./conv_sample'")
         assert result.exit_status == 0, f"cuDNN conv_sample failed: {result.stderr}"
         assert "Test PASSED" in result.stdout, f"cuDNN conv_sample did not pass: {result.stdout}"

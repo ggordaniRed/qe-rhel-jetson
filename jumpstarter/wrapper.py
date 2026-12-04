@@ -506,7 +506,48 @@ with env() as client:
             ) as ssh:
                 ssh.sudo("/usr/libexec/bootc-generic-growpart")
 
+                # The Jetson image may boot with NVIDIA's CDI unit failed. Record
+                # the unit state, regenerate the CDI spec, and log the devices so
+                # GPU-container failures are diagnosable before pytest starts.
+                cdi_units = ssh.sudo(
+                    "systemctl --no-pager --full status nvidia-ctk.service nvidia-cdi.service 2>&1 || true",
+                    fail_on_rc=False,
+                )
+                logger.info(
+                    "[wrapper] NVIDIA CDI unit status before regeneration:\n%s\n%s",
+                    cdi_units.stdout,
+                    cdi_units.stderr,
+                )
+                # Restart the packaged systemd unit instead of invoking
+                # `nvidia-ctk cdi generate` directly. Jetson's unit drop-in
+                # supplies NVIDIA_CTK_CDI_GENERATE_CSV_FILES, which adds the
+                # host CUDA driver libraries (including libcuda) to the CDI
+                # spec. A bare invocation overwrites that complete spec with
+                # one that only lists device nodes.
+                cdi_generate = ssh.sudo(
+                    "systemctl restart nvidia-ctk.service",
+                    fail_on_rc=False,
+                )
+                logger.info(
+                    "[wrapper] nvidia-ctk CDI generate exit=%s\nstdout:\n%s\nstderr:\n%s",
+                    cdi_generate.exit_status,
+                    cdi_generate.stdout,
+                    cdi_generate.stderr,
+                )
+                cdi_devices = ssh.sudo("nvidia-ctk cdi list", fail_on_rc=False)
+                logger.info(
+                    "[wrapper] nvidia-ctk CDI list exit=%s\nstdout:\n%s\nstderr:\n%s",
+                    cdi_devices.exit_status,
+                    cdi_devices.stdout,
+                    cdi_devices.stderr,
+                )
+
             os.environ.setdefault("L4T_JETPACK_IMAGE", "nvcr.io/nvidia/l4t-jetpack:r36.4.0")
+            os.environ.setdefault(
+                "CUDA_DEVEL_IMAGE",
+                "docker.io/nvidia/cuda:13.2.0-devel-ubi10@sha256:0d121ab89568209d31515c8c6482b0765ca437fbac4b1c239874798928a99f7b"
+                if EXPECTED_RHEL_MAJOR == "10" else os.environ["L4T_JETPACK_IMAGE"],
+            )
             print("\n" + "=" * 80)
             print("[wrapper] Pre-pulling container images — this may take a while...")
             print("[wrapper] DO NOT force-exit the wrapper while images are being pulled.")
@@ -520,7 +561,7 @@ with env() as client:
                   f"JETSON_USERNAME={os.environ.get('JETSON_USERNAME')} "
                   f"JETSON_KEY_PATH={os.environ.get('JETSON_KEY_PATH', '(not set)')}")
             result = subprocess.run(sys.argv[1:])
-            # Propagate pytest's exit code so CI (Testing Farm / Konflux) sees
-            # real failures. Without this the wrapper always exits 0 and every
-            # run is reported PASSED regardless of failed/errored tests.
-            sys.exit(result.returncode)
+
+# Close the forwarded SSH port and Jumpstarter connection before returning the
+# test status. SystemExit inside the async contexts becomes an ExceptionGroup.
+sys.exit(result.returncode)
