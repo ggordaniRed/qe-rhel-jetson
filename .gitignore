@@ -18,9 +18,6 @@ env/
 # Logs (runtime)
 *.log
 
-# Beaker secrets
-beaker/ansible/vars/secrets.yml
-
 # Claude 
 .claude/
 CLAUDE.md
@@ -31,6 +28,6 @@ device_logs/
 # Test session reports
 test-results/
 
-# Jumpstarter resources
+# Local image build files
 config.toml
 output/

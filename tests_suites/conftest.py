@@ -10,7 +10,6 @@ Test tiers:
 import pytest
 import os
 import re
-import time
 from datetime import datetime
 from pathlib import Path
 import sys
@@ -98,51 +97,6 @@ def _load_hardware_specs() -> Dict[str, Any]:
         raise ValueError(f"Invalid YAML in {path}: {e}")
     except FileNotFoundError:
         raise ValueError(f"Hardware specs file not found: {path}")
-
-def _install_beaker_repo(ssh, rhel_version: Optional[str]):
-    """
-    Ensure nightly repos (AppStream/BaseOS) and EPEL exist on the Jetson.
-    On Beaker deployments the Ansible playbook handles this;
-    on Jumpstarter deployments there is no playbook, so this function installs them as fallback.
-
-    download.devel.redhat.com uses a Red Hat internal self-signed cert chain -
-    bootc images don't include the internal CA, so sslverify=0 is required.
-    """
-    logger.info("[Setup] Verifying repositories exist on the Jetson...")
-    if rhel_version is None:
-        raise ValueError("RHEL version not found, The environment is not a RHEL machine")
-
-    main_rhel_version = str(rhel_version).split(".")[0]
-    nightly_base = f"https://download.devel.redhat.com/rhel-{main_rhel_version}/nightly/RHEL-{main_rhel_version}/latest-RHEL-{rhel_version}/compose"
-    cmd_baseos = f"dnf config-manager --add-repo {nightly_base}/BaseOS/aarch64/os/"
-    cmd_appstream = f"dnf config-manager --add-repo {nightly_base}/AppStream/aarch64/os/"
-    cmd_sslverify = (
-        'for repo in /etc/yum.repos.d/download.devel.redhat.com_*.repo; do '
-        'echo -e "sslverify=0\\ngpgcheck=0" >> "$repo"; done'
-    )
-    cmd_epel = f"dnf install https://dl.fedoraproject.org/pub/epel/epel-release-latest-{main_rhel_version}.noarch.rpm -y"
-
-    result = ssh.sudo("dnf repolist")
-    repos = result.stdout.lower()
-
-    if "appstream" not in repos or "baseos" not in repos:
-        logger.info("[Setup] Nightly repos missing, installing for RHEL %s", rhel_version)
-        for attempt in range(1, 4):
-            try:
-                ssh.sudo(cmd_baseos)
-                ssh.sudo(cmd_appstream)
-                break
-            except Exception as e:
-                if attempt < 3:
-                    logger.warning("Repo setup failed (attempt %s/3): %s, retrying...", attempt, e)
-                    time.sleep(5)
-                else:
-                    raise
-    ssh.run(cmd_sslverify)
-
-    if "epel" not in repos:
-        logger.info("[Setup] EPEL missing, installing for RHEL %s", rhel_version)
-        ssh.sudo(cmd_epel)
 
 def _get_target_versions(jetpack_userspace_version: Optional[str]) -> Optional[Dict[str, str]]:
     """Return target version dict for the given Jetpack version, or None."""
@@ -379,23 +333,6 @@ def l4t_image_pulled(hardware_info_session):
     yield
 
 @pytest.fixture(scope="session", autouse=True)
-def beaker_repo_session(hardware_info_session):
-    """
-    Install Beaker repositories on the Jetson after hardware info is collected.
-    Depends on hardware_info_session to ensure RHEL_VERSION is available.
-    """
-    with SSHConnection(
-        JETSON_HOST,
-        JETSON_USERNAME,
-        JETSON_PASSWORD or None,
-        JETSON_PORT,
-        JETSON_TIMEOUT,
-        key_filename=key_path,
-    ) as ssh:
-        _install_beaker_repo(ssh, RHEL_VERSION)
-    yield
-
-@pytest.fixture(scope="session", autouse=True)
 def fetch_hardware_logs_session(hardware_info_session):
     """
     Fetch hardware logs and outputs from the Jetson at session teardown.
@@ -571,7 +508,7 @@ def pytest_addoption(parser):
         metavar="IMAGE",
         help=(
             "Full bootc image reference to switch to before running the suite "
-            "(e.g. registry.gitlab.com/…/rhel-9.7:abc123). "
+            "(e.g. registry.example.org/jetson/bootc:abc123). "
             "Used by tests_suites/bootc/test_bootc_switch.py."
         ),
     )

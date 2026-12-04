@@ -96,7 +96,7 @@ class SSHConnection(Connection):
             connect_kwargs=connect_kwargs,
         )
 
-        #This is needed because Beaker reprovisioning gives each Jetson a new host key every time, so it's never in known_hosts.
+        # Reprovisioned test devices may have new host keys.
         self.client.set_missing_host_key_policy(paramiko.WarningPolicy())
 
         # Step 3: Fabric SSH connect (retry on failed handshake, or timeout- lab links can be flaky)

@@ -18,12 +18,11 @@ logger = logging.getLogger(__name__)
 def _get_efi_boot_info(ssh):
     """
     Query EFI boot order from the device. Returns (original_boot_order, rhel_entry)
-    or (None, None) if not a Beaker/EFI machine.
+    or (None, None) when the RHEL boot entry cannot be identified.
 
-    Beaker machines have PXE boot entries and a RHEL entry. Before rebooting,
+    Lab machines can have PXE boot entries and a RHEL entry. Before rebooting,
     RHEL must be set first in boot order, otherwise the machine PXE boots
-    and is lost. After reboot, the original order is restored so Beaker
-    can reclaim the machine when the reservation ends.
+    and is lost. After reboot, the original order is restored so subsequent boots use the configured order.
     """
     result = ssh.sudo("efibootmgr", fail_on_rc=False, print_output=False)
     if result.exit_status != 0 or not result.stdout:
@@ -49,7 +48,7 @@ def reboot_and_reconnect(ssh, timeout=300, poll_interval=10):
     """
     Reboot the device via SSH and return a new SSHConnection once it's back up.
 
-    On Beaker machines (detected by EFI boot entries with RHEL + PXE), sets RHEL
+    On EFI systems (detected by EFI boot entries with RHEL + PXE), sets RHEL
     first in boot order before rebooting and restores the original order after.
     On Jumpstarter, reboots without touching boot order.
 
@@ -85,7 +84,7 @@ def reboot_and_reconnect(ssh, timeout=300, poll_interval=10):
 
     key_path = os.path.expanduser(JETSON_KEY_PATH) if JETSON_KEY_PATH else None
 
-    # Check if this is a Beaker machine (EFI with RHEL + PXE boot entries)
+    # Identify the RHEL boot entry before rebooting.
     original_boot_order, rhel_entry = _get_efi_boot_info(ssh)
     if original_boot_order is None or rhel_entry is None:
         raise ValueError("Failed to get EFI boot info")
@@ -94,7 +93,7 @@ def reboot_and_reconnect(ssh, timeout=300, poll_interval=10):
     # Set RHEL first in boot order so the machine boots RHEL, not PXE
     other_entries = [e for e in original_boot_order.split(",") if e != rhel_entry]
     new_order = ",".join([rhel_entry] + other_entries)
-    logger.info("Beaker machine detected — setting RHEL first in boot order: %s", new_order)
+    logger.info("Setting RHEL first in the EFI boot order: %s", new_order)
     ssh.sudo(f"efibootmgr -o {new_order}", print_output=False)
 
     logger.info("Rebooting device %s ...", JETSON_HOST)
@@ -119,7 +118,7 @@ def reboot_and_reconnect(ssh, timeout=300, poll_interval=10):
             )
             logger.info("Reconnected to %s after reboot", JETSON_HOST)
 
-            # Restore original boot order so Beaker can reclaim via PXE
+            # Restore original boot order for subsequent boots
             logger.info("Restoring original boot order: %s", original_boot_order)
             new_ssh.sudo(f"efibootmgr -o {original_boot_order}", print_output=False)
 
